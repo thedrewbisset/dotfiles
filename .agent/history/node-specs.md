@@ -192,3 +192,30 @@ single memory module.
 Not tested: output quality, and a real task through a harness. The recipe now
 derives `gpt-oss-agent:20b` at 65536 for harness use.
 `qwen2.5-coder:7b` was removed from 3e81 the same day.
+
+## `qwen3.5:4b` on 3e81 (2026-12-10)
+
+| Model | Window | Loaded | On GPU | tok/s |
+|---|---|---|---|---|
+| `qwen3:4b` | 32768 | 4.91 GiB | 100% | 83.9 |
+| `qwen3:4b` | 65536 | 7.96 GiB | 74% | 47.1 |
+| `qwen3.5:4b` | 32768 | 3.47 GiB | 100% | 74.2 |
+| `qwen3.5:4b` | 65536 | 4.16 GiB | 100% | 74.2 |
+| `qwen3.5:4b` | 131072 | 6.23 GiB | 88% | 68.6 |
+| `qwen3.5:4b` | 262144 | 9.87 GiB | 52% | 21.7 |
+
+A 26K-token prompt: 8.5 s on `qwen3.5:4b`, 13.0 s on `qwen3:4b`. Both return
+structured tool calls. `qwen3.5:4b` also takes image input, untested.
+
+So the recipe's 4B is now `qwen3.5:4b`, and its agent models are
+`qwen3.5-agent:4b` (65536) and `qwen3.5-agent128:4b` (131072), replacing
+`qwen3-agent:4b` and `qwen3-agent64:4b`. `bin\claude-local.ps1`, `bin\llm-verify.ps1`
+and the Pi recipe default to the new names. On a7b4, the measurement rows to take
+are therefore `qwen3:8b`, `qwen3.5-agent:4b`, `qwen3.5-agent128:4b`, `qwen2.5vl:7b`
+and `gpt-oss-agent:20b`; the five-row table for 3e81 earlier in this note is the
+older set.
+
+Also seen: Qwen3.5 has a 9B (6.6 GB, likely to spill at 16384 on 8 GB) and a
+35B-A3B, and a Qwen4-35B-A3B was released in early December 2026. The 35B models are
+22-24 GB by third-party reports, so they are what a RAM or GPU upgrade would be for.
+None of those were measured.
