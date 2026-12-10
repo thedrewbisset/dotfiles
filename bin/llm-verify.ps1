@@ -27,11 +27,11 @@ param(
   [switch]$Runs,
   [switch]$Restart,
   [switch]$All,
-  # The model the API and harness checks talk to. The default is the derived 32768
-  # one, which is the only configuration that stays entirely on the GPU here.
-  [string]$Model = 'qwen3-agent:4b',
+  # The model the API and harness checks talk to. The default is the derived 65536
+  # one, which stays entirely on the GPU here.
+  [string]$Model = 'qwen3.5-agent:4b',
   # Models whose context window to read back, in the 'windows' check.
-  [string[]]$Models = @('qwen3:8b', 'qwen3-agent:4b', 'qwen3-agent64:4b'),
+  [string[]]$Models = @('qwen3:8b', 'qwen3.5-agent:4b', 'qwen3.5-agent128:4b'),
   [int]$Port = 11434
 )
 
@@ -351,7 +351,7 @@ function Test-Runs {
     $sw.Stop()
     $ok = ($out -join ' ') -match 'READY'
     Write-Fact 'claude code' ("{0:N0}s  {1}" -f $sw.Elapsed.TotalSeconds, $(if ($ok) { 'READY' } else { 'no READY in output' }))
-    Write-Note 'that run used the 65536 window, which spills about a quarter onto the CPU'
+    Write-Note 'that run used the 65536 window'
     if (-not $ok) { Add-Problem "claude-local.ps1 did not answer READY: $(($out | Select-Object -Last 3) -join ' / ')" }
   }
 }

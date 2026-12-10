@@ -6,19 +6,20 @@
 #
 # Defaults, each overridable with an environment variable:
 #   OLLAMA_MODELS          <DEVDRIVE_LETTER>:\models\ollama
-#   OLLAMA_RECIPE_MODELS   qwen3:8b,qwen3:4b,qwen2.5vl:7b,gpt-oss:20b  (comma separated)
+#   OLLAMA_RECIPE_MODELS   qwen3:8b,qwen3.5:4b,qwen2.5vl:7b,gpt-oss:20b  (comma separated)
 #   OLLAMA_KEEP_ALIVE      30m
 #   OLLAMA_CONTEXT_LENGTH  16384
-#   OLLAMA_RECIPE_AGENT    qwen3-agent:4b=qwen3:4b@32768,qwen3-agent64:4b=qwen3:4b@65536,
+#   OLLAMA_RECIPE_AGENT    qwen3.5-agent:4b=qwen3.5:4b@65536,
+#                          qwen3.5-agent128:4b=qwen3.5:4b@131072,
 #                          gpt-oss-agent:20b=gpt-oss:20b@65536
 #                          (comma-separated name=base@window; 'none' to skip)
 #
 # Why these four. The default set is sized for an 8 GB-class CUDA card, where
 # roughly 7.2 GiB of the 8 is usable for weights plus KV cache once the CUDA context
-# and compute buffers are accounted for. Pull sizes in GiB, 25.6 in total:
+# and compute buffers are accounted for. Pull sizes in GiB, 26.4 in total:
 #
 #   qwen3:8b           4.87  the interactive default
-#   qwen3:4b           2.33  the base for the derived agent models below
+#   qwen3.5:4b         3.09  the base for the derived agent models below
 #   qwen2.5vl:7b       5.56  image input -- every other model here is text-only
 #   gpt-oss:20b       12.85  the large one, and the only one that does not fit the card
 #
@@ -63,7 +64,15 @@
 # visual tokens landing in the KV cache, so on 8 GB the practical limit is image size
 # and count per prompt, not whether the model loads.
 #
-# The recipe also derives one extra model, qwen3-agent:4b, for driving an agentic
+# Why qwen3.5:4b and not the qwen3:4b this set used to carry: the window. Measured on
+# the same 8 GB card, qwen3:4b holds 32768 on the GPU at 84 tok/s and spills at 65536
+# to 74% GPU and 47 tok/s. qwen3.5:4b is 12% slower at 32768 (74 tok/s) and does not
+# change at 65536 -- 4.2 GiB loaded, 100% GPU, 74 tok/s -- and at 131072 is still 88%
+# on the card at 69 tok/s. It also read a 26K-token prompt in 8.5 s against 13.0 s.
+# For a model whose job here is to hold a harness's window, that is the trade to take.
+# Output quality between the two has not been compared.
+#
+# The recipe also derives extra models from it, for driving an agentic
 # coding harness. That is a different job from interactive chat and it sizes
 # differently: a harness sends its system prompt and the JSON schema of every tool it
 # owns on every turn, which measures about 14K tokens before the conversation starts.
@@ -93,12 +102,12 @@ $Port = 11434
 # of live files and the rest was deleted download temporaries that ReFS reclaims
 # lazily rather than at once. That is a 1.7x peak. A second measurement was worse:
 # pulling gpt-oss:20b alone, 12.85 GiB of weights, took 26.9 GiB of free space, 2.1x,
-# and none of it had come back when it was next looked at. The set is now 25.6 GiB, and at
-# 2.1x that is 54. The product is the part that is not measured -- the whole set has
+# and the difference took some hours to come back. The set is now 26.4 GiB, and at
+# 2.1x that is 56. The product is the part that is not measured -- the whole set has
 # not been pulled onto an empty drive in one go -- so if a pull ever fails for space,
 # re-measure rather than nudging this. Only asked for when something is actually
 # missing: see step 1.
-$MinFreeGB = 54
+$MinFreeGB = 56
 
 # The letter follows the devdrive recipe's DEVDRIVE_LETTER so the two cannot disagree.
 $letter = if ($env:DEVDRIVE_LETTER) { $env:DEVDRIVE_LETTER } else { 'D' }
@@ -110,7 +119,7 @@ $KeepAlive = if ($env:OLLAMA_KEEP_ALIVE) { $env:OLLAMA_KEEP_ALIVE } else { '30m'
 $Models = if ($env:OLLAMA_RECIPE_MODELS) {
   @($env:OLLAMA_RECIPE_MODELS -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 } else {
-  @('qwen3:8b', 'qwen3:4b', 'qwen2.5vl:7b', 'gpt-oss:20b')
+  @('qwen3:8b', 'qwen3.5:4b', 'qwen2.5vl:7b', 'gpt-oss:20b')
 }
 
 # The derived harness models, as a comma-separated list of 'name=base@window'. Set
@@ -118,19 +127,23 @@ $Models = if ($env:OLLAMA_RECIPE_MODELS) {
 # another budget. 'none' rather than the empty string because assigning '' to $env: on
 # Windows removes the variable, which is indistinguishable from never having set it.
 #
-# Two of them, because the right window is per *harness*, not per machine, and the
-# difference is not a preference:
-#   @32768  free -- 100% GPU at full speed. Enough for a harness with a small prompt.
-#   @65536  spills to system RAM and costs about 45% of throughput, and is the
-#           smallest window a harness with a ~14K prompt can do multi-file work in.
-#           Measured, Claude Code at 32768 aborts a three-file task with "autocompact
-#           is thrashing"; at 65536 the same task completes.
+# Two from the 4B, because the right window is per *harness*, not per machine:
+#   @65536   free on qwen3.5:4b -- 100% GPU at full speed -- and the smallest window
+#            a harness with a ~14K prompt can do multi-file work in. Measured, Claude
+#            Code at 32768 aborts a three-file task with "autocompact is thrashing";
+#            at 65536 the same task completes. There is no 32768 variant any more:
+#            on this base it is no faster than 65536, so it would only be narrower.
+#   @131072  88% GPU and about 8% slower, for a task that outgrows 65536.
+# These replace qwen3-agent:4b and qwen3-agent64:4b, which were qwen3:4b at 32768 and
+# 65536. The names changed with the base so that a figure recorded against an old
+# name still means what it did. The old ones are not removed from a machine that has
+# them; 'ollama rm' does that.
 #
 # And one for the large model, at 65536 only. A mixture-of-experts model that already
 # runs mostly from system RAM pays almost nothing for the window -- measured, 16384 to
 # 65536 cost gpt-oss:20b 5% of its throughput and under 100 MB -- so there is no
 # cheaper narrow variant worth having beside it.
-$AgentSpec = if ($env:OLLAMA_RECIPE_AGENT) { $env:OLLAMA_RECIPE_AGENT } else { 'qwen3-agent:4b=qwen3:4b@32768,qwen3-agent64:4b=qwen3:4b@65536,gpt-oss-agent:20b=gpt-oss:20b@65536' }
+$AgentSpec = if ($env:OLLAMA_RECIPE_AGENT) { $env:OLLAMA_RECIPE_AGENT } else { 'qwen3.5-agent:4b=qwen3.5:4b@65536,qwen3.5-agent128:4b=qwen3.5:4b@131072,gpt-oss-agent:20b=gpt-oss:20b@65536' }
 if ($AgentSpec -eq 'none') { $AgentSpec = '' }
 $Agents = @()
 foreach ($spec in ($AgentSpec -split ',')) {
@@ -235,7 +248,7 @@ if (-not $toPull.Count) {
   # A Dev Drive is a fixed-size virtual disk, so filling it is a real risk rather
   # than a theoretical one, and a part-written pull is the worst place to find out.
   Write-Warning ("Less than $MinFreeGB GB free on $qualifier, with $($toPull -join ', ') still to pull. " +
-    "The default models are about 25.6 GB and a pull has needed twice its size while it runs. " +
+    "The default models are about 26.4 GB and a pull has needed twice its size while it runs. " +
     "Grow the Dev Drive (diskpart 'expand vdisk', then extend the partition), or set OLLAMA_MODELS elsewhere.")
   if (-not (Confirm-Action 'Continue anyway?')) {
     Write-Host 'Skipped.'

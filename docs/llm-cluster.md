@@ -361,7 +361,7 @@ beside the collected inventory is the right home; see below.
 
 `bin\install.ps1 ollama` installs the runtime on a Windows node and pulls a default
 set of models sized for an **8 GB-class CUDA card** -- `qwen3:8b` for interactive
-work, `qwen3:4b` as the base for the derived agent models and for anything that should
+work, `qwen3.5:4b` as the base for the derived agent models and for anything that should
 feel instant, and `qwen2.5vl:7b` for image input, since the other two are text-only.
 A fourth, `gpt-oss:20b`, is the one model in the set that does not fit the card, and
 is there on measurement rather than in spite of it: see below. About 25.6 GB of

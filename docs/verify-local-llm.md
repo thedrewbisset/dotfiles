@@ -17,6 +17,12 @@ About 45 seconds, and it changes nothing. It prints the value each check actuall
 read, because `PASS` from a script is only another claim to take on faith, and a
 number is what makes a wrong one obvious:
 
+The recorded output here and further down is from runs made when the agent models were
+`qwen3-agent:4b` (32768) and `qwen3-agent64:4b` (65536), both derived from `qwen3:4b`.
+The recipe now derives `qwen3.5-agent:4b` (65536) and `qwen3.5-agent128:4b` (131072)
+from `qwen3.5:4b`, so a current run names those, and shows the 65536 one at 100% GPU
+where the sample shows a spill.
+
 ```
 llm-verify: server, env, surfaces, windows, harnesses, node on http://127.0.0.1:11434
 
@@ -83,8 +89,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\src\dotfiles\bin\llm-veri
 ```
 
 Two more parameters worth knowing: `-Model` sets which model the API and harness
-checks talk to (default `qwen3-agent:4b`, the derived 32768 one, which is the largest
-window that stays entirely on the GPU here), and `-Models` sets the list whose windows
+checks talk to (default `qwen3.5-agent:4b`, the derived 65536 one, which stays entirely
+on the GPU here), and `-Models` sets the list whose windows
 the `windows` check reads back.
 
 ---
@@ -200,7 +206,7 @@ the server being down. What the script sends, and what to look for:
 request:
 
 ```json
-{ "model": "qwen3-agent:4b", "stream": false, "think": true,
+{ "model": "qwen3.5-agent:4b", "stream": false, "think": true,
   "options": { "num_ctx": 8192 },
   "messages": [ { "role": "user", "content": "Reply with exactly: READY" } ] }
 ```
@@ -214,7 +220,7 @@ false the model still emits its reasoning but the server stops parsing it out, s
 Header `Authorization: Bearer ollama`:
 
 ```json
-{ "model": "qwen3-agent:4b", "max_tokens": 512,
+{ "model": "qwen3.5-agent:4b", "max_tokens": 512,
   "messages": [ { "role": "user", "content": "Reply with exactly: READY" } ] }
 ```
 
@@ -227,7 +233,7 @@ characters and the count is in the hundreds.
 port, with no `/v1` -- the client appends the path itself:
 
 ```json
-{ "model": "qwen3-agent:4b", "max_tokens": 1024,
+{ "model": "qwen3.5-agent:4b", "max_tokens": 1024,
   "messages": [ { "role": "user", "content": "Reply with exactly: READY" } ] }
 ```
 
@@ -317,7 +323,7 @@ recipe shows five rows rather than six.
 
 ```powershell
 pi --offline --list-models
-pi --offline --no-session -p --mode text --model ollama/qwen3-agent:4b "Reply with exactly: READY"
+pi --offline --no-session -p --mode text --model ollama/qwen3.5-agent:4b "Reply with exactly: READY"
 ```
 
 Four models, windows matching step 4, `4.1K` max output -- the recipe sets that
@@ -328,7 +334,7 @@ text` is the non-interactive print mode, which is what you want over SSH.
 
 ```powershell
 opencode models | Select-String ollama
-opencode run -m ollama/qwen3-agent:4b --archived "Reply with exactly: READY"
+opencode run -m ollama/qwen3.5-agent:4b --archived "Reply with exactly: READY"
 ```
 
 Every model on the server shows up, because OpenCode discovers what is there rather

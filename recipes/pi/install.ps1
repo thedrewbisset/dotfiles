@@ -25,7 +25,8 @@
 #
 # Defaults, each overridable with an environment variable:
 #   PI_RECIPE_PACKAGE   @earendil-works/pi-coding-agent
-#   PI_RECIPE_MODELS    qwen3-agent:4b@32768,qwen3:8b@16384,qwen3:4b@16384
+#   PI_RECIPE_MODELS    qwen3.5-agent:4b@65536,qwen3.5-agent128:4b@131072,
+#                       gpt-oss-agent:20b@65536,qwen3:8b@16384
 #
 # The model list is 'id@window' pairs, and the window matters as much as it does for
 # Claude Code: Pi defaults an unknown model to a 128000-token context window, so
@@ -43,7 +44,7 @@ $ErrorActionPreference = 'Stop'
 
 $Port = 11434
 $Package = if ($env:PI_RECIPE_PACKAGE) { $env:PI_RECIPE_PACKAGE } else { '@earendil-works/pi-coding-agent' }
-$ModelSpec = if ($env:PI_RECIPE_MODELS) { $env:PI_RECIPE_MODELS } else { 'qwen3-agent:4b@32768,qwen3-agent64:4b@65536,qwen3:8b@16384,qwen3:4b@16384' }
+$ModelSpec = if ($env:PI_RECIPE_MODELS) { $env:PI_RECIPE_MODELS } else { 'qwen3.5-agent:4b@65536,qwen3.5-agent128:4b@131072,gpt-oss-agent:20b@65536,qwen3:8b@16384' }
 
 function Test-OllamaUp {
   $client = New-Object Net.Sockets.TcpClient

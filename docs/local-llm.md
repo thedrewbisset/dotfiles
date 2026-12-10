@@ -40,7 +40,7 @@ Anthropic semantics gets a 404 that reads like the server is down.
 ollama run qwen3:8b                      # interactive REPL
 ollama run qwen3:8b "one-shot prompt"    # one turn, then exit
 ollama run qwen3:8b --verbose "..."      # same, plus a timing report
-Get-Content file.py | ollama run qwen3:4b "What does this do?"
+Get-Content file.py | ollama run qwen3.5:4b "What does this do?"
 ```
 
 `--verbose` is the cheapest honest benchmark available, because it separates the
@@ -77,7 +77,7 @@ Ollama's own surface, which is the only one that takes per-request options:
 
 ```sh
 curl -s http://127.0.0.1:11434/api/chat -d '{
-  "model": "qwen3:4b",
+  "model": "qwen3.5:4b",
   "stream": false,
   "options": { "num_ctx": 32768, "temperature": 0.2 },
   "messages": [{ "role": "user", "content": "Hello" }]
@@ -109,12 +109,12 @@ surfaces have nowhere to put a per-request `num_ctx`. So a client that needs a
 different window cannot ask for one — the way to give it one is a derived model:
 
 ```
-FROM qwen3:4b
-PARAMETER num_ctx 32768
+FROM qwen3.5:4b
+PARAMETER num_ctx 65536
 ```
 
 ```powershell
-ollama create qwen3-agent:4b -f Modelfile
+ollama create qwen3.5-agent:4b -f Modelfile
 ```
 
 This costs no disk worth measuring: a derived model shares the parent's weight blobs
@@ -296,7 +296,7 @@ For comparison, OpenCode needed no configuration at all:
 ```powershell
 winget install --id Anomaly.OpenCode --exact
 opencode models            # local models already listed as ollama/<name>
-opencode run --model ollama/qwen3-agent:4b "..."
+opencode run --model ollama/qwen3.5-agent:4b "..."
 ```
 
 It discovers a running Ollama server on the default port and enumerates its models,
@@ -357,7 +357,7 @@ than under AppData, so unlike most tools here there is nothing to pin:
       "api": "openai-completions",
       "apiKey": "ollama",
       "models": [
-        { "id": "qwen3-agent:4b", "reasoning": true, "contextWindow": 32768, "maxTokens": 4096,
+        { "id": "qwen3.5-agent:4b", "reasoning": true, "contextWindow": 65536, "maxTokens": 4096,
           "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 } }
       ]
     }
@@ -486,6 +486,33 @@ What that buys is a working session at about half the throughput. What it does n
 is parity: Pi did the identical task 6–13× faster, at half the window, using a
 twentieth of the context, and never came close to compacting. The ordering across all
 four rows is monotonic in prompt overhead, which is the point.
+
+### A newer 4B changes the window arithmetic
+
+Everything above in this section was measured on `qwen3:4b`, through the derived
+`qwen3-agent:4b` (32768) and `qwen3-agent64:4b` (65536). The recipe has since moved the
+agent models to `qwen3.5:4b`, because on the same 8 GB card the trade those tables
+describe mostly disappears:
+
+| Model | Window | `ollama ps` size | Placement | Warm tok/s |
+|---|---|---|---|---|
+| `qwen3:4b` | 32768 | 4.91 GiB | 100% GPU | 83.9 |
+| `qwen3:4b` | 65536 | 7.96 GiB | 74% GPU | 47.1 |
+| `qwen3.5:4b` | 32768 | 3.47 GiB | 100% GPU | 74.2 |
+| `qwen3.5:4b` | 65536 | 4.16 GiB | 100% GPU | 74.2 |
+| `qwen3.5:4b` | 131072 | 6.23 GiB | 88% GPU | 68.6 |
+| `qwen3.5:4b` | 262144 | 9.87 GiB | 52% GPU | 21.7 |
+
+The newer model is 12% slower where both fit, and its window costs about a fifth as
+much memory per token, so 65536 is free and 131072 nearly so. It also read a 26K-token
+prompt in 8.5 s against 13.0 s, and returns structured tool calls. So the recipe now
+derives `qwen3.5-agent:4b` at 65536 and `qwen3.5-agent128:4b` at 131072, with no 32768
+variant, and `bin\claude-local.ps1` defaults to the first of them at full GPU speed
+rather than paying ~45% for the window.
+
+What has **not** been redone on it: the harness overhead table, the multi-file task,
+and any comparison of output quality. The overhead figures do not depend on the model;
+the task timings do, and should improve, but that is an expectation and not a result.
 
 ### Where clustering comes in, and where it does not
 

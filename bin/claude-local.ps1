@@ -14,33 +14,35 @@
 
 .EXAMPLE
   bin\claude-local.ps1
-  bin\claude-local.ps1 -Model qwen3-agent:4b -Context 32768   # faster, single-file only
+  bin\claude-local.ps1 -Model qwen3.5-agent128:4b -Context 131072   # wider, slightly slower
+  bin\claude-local.ps1 -Model gpt-oss-agent:20b                     # the large model, 65536
   bin\claude-local.ps1 -Prompt "Summarise README.md"
   bin\claude-local.ps1 --permission-mode acceptEdits
 
 .NOTES
   Expect a local model to be slower and less capable than the hosted one; a
   single-file edit lands in tens of seconds rather than seconds. docs/local-llm.md has
-  the measurements, the context arithmetic, and why a 4B model at a 32K window beats
-  an 8B at 16K for this.
+  the measurements, the context arithmetic, and why a 4B model with a wide window
+  beats an 8B at 16K for this.
 #>
 # PositionalBinding is off so that a stray argument meant for claude cannot land in
 # -Model or -Context by position.
 [CmdletBinding(PositionalBinding = $false)]
 param(
-  # The model to drive. The default is the *wider* of the two models the ollama recipe
-  # derives, and the width is the point.
+  # The model to drive. The default is the 65536 model the ollama recipe derives from
+  # qwen3.5:4b, and the width is the point.
   #
   # Claude Code spends about 13,800 tokens on its system prompt and tool schemas before
   # the conversation starts. At a 32768 window that is 42% of the budget, and measured
   # on a three-file task it does not merely feel tight -- it fails, aborting with
   # "autocompact is thrashing: the context refilled to the limit within 3 turns of the
   # previous compact, 3 times in a row". The same task at 65536 completes in five
-  # turns. So this defaults to the window the harness can actually work in, and pays
-  # for it: 65536 spills past 8 GB of VRAM into system RAM and gives up about 45% of
-  # throughput. A faster, narrower run is -Model qwen3-agent:4b -Context 32768, which
-  # is fine for single-file work and nothing larger.
-  [string]$Model = 'qwen3-agent64:4b',
+  # turns. So this defaults to the window the harness can actually work in. On
+  # qwen3.5:4b that window is free: 65536 stays entirely on an 8 GB card at full
+  # speed, where the qwen3:4b this used to default to spilled and gave up about 45%
+  # of its throughput. -Model qwen3.5-agent128:4b -Context 131072 is the next step
+  # up, about 8% slower; -Model and -Context must always be changed together.
+  [string]$Model = 'qwen3.5-agent:4b',
   # The model's real context window, in tokens. Claude Code cannot discover the window
   # of an ID it does not recognise -- it assumes 200K, keeps packing context past what
   # the model can hold, and never compacts because by its reckoning there is room.
