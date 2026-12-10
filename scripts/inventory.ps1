@@ -81,6 +81,27 @@ function Get-RuntimeInventory {
   return $found
 }
 
+# A label for this machine that is safe to say in public: the last four hex digits
+# of a burned-in MAC address. Enough to tell a handful of machines apart, and it
+# names neither the host nor the LAN. fleet-inventory.sh names each collected file
+# by it.
+#
+# PermanentAddress rather than MacAddress, because Windows can randomise the address
+# a Wi-Fi adapter presents. A wired port comes first because it is usually soldered
+# to the board, where a Wi-Fi card can be swapped; scripts/inventory.sh applies the
+# same order.
+function Get-MachineId {
+  $physical = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue |
+      Where-Object { $_.PermanentAddress } | Sort-Object Name)
+  $wired = @($physical | Where-Object { "$($_.PhysicalMediaType)" -eq '802.3' })
+  foreach ($adapter in ($wired + $physical)) {
+    $hex = ($adapter.PermanentAddress -replace '[^0-9A-Fa-f]', '').ToLower()
+    # An all-zero address is a placeholder, not a fingerprint.
+    if ($hex.Length -eq 12 -and $hex -notmatch '^0+$') { return $hex.Substring(8) }
+  }
+  return $null
+}
+
 $cs   = Get-CimInstance Win32_ComputerSystem
 $os   = Get-CimInstance Win32_OperatingSystem
 $cpu  = @(Get-CimInstance Win32_Processor)[0]
@@ -123,6 +144,7 @@ $active = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } | Sele
 $inventory = [ordered]@{
   schema       = 1
   collected_at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+  id           = Get-MachineId
   host         = $env:COMPUTERNAME
   platform     = 'windows'
   os           = [ordered]@{

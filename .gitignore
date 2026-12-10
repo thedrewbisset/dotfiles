@@ -57,9 +57,11 @@ scripts/denylist.local.txt
 # A collected inventory names every machine on the LAN along with its host name
 # and address, and the host list names the fleet itself: the same correlation the
 # layouts and git identities above withhold, and exactly the inventory a public
-# dotfiles repo should not publish. Both are written outside the repo by default,
-# under $XDG_DATA_HOME and $XDG_CONFIG_HOME, so these lines only catch a copy
-# deliberately brought in-tree.
+# dotfiles repo should not publish. The collected set is written to inventory/ at
+# the top of this checkout, one file per machine named by a four-hex-digit id, so
+# the first line below is what keeps it local. The host list is written outside
+# the repo, under $XDG_CONFIG_HOME, so the second only catches a copy deliberately
+# brought in-tree.
 inventory/
 fleet.hosts
 

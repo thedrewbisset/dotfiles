@@ -78,6 +78,63 @@ esac
 host="$(hostname -s 2>/dev/null || hostname 2>/dev/null || true)"
 collected_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
+# --- machine id --------------------------------------------------------------
+
+# A label for this machine that is safe to say in public: the last four hex digits
+# of a hardware MAC address. Enough to tell a handful of machines apart, and it
+# names neither the host nor the LAN. fleet-inventory.sh names each collected file
+# by it. A wired port comes first because it is usually soldered to the board;
+# scripts/inventory.ps1 applies the same order.
+
+# The last four hex digits of a MAC, or nothing for anything that is not one.
+mac_tail() {
+  hex="$(printf '%s' "${1-}" | tr -d ':.-' | tr '[:upper:]' '[:lower:]')"
+  case "$hex" in
+    '' | *[!0-9a-f]* ) return 0 ;;
+  esac
+  [ "${#hex}" -eq 12 ] || return 0
+  # An all-zero address is a placeholder, not a fingerprint.
+  case "$hex" in *[!0]* ) ;; * ) return 0 ;; esac
+  printf '%s' "${hex#????????}"
+}
+
+# networksetup reports the hardware address, where ifconfig shows whatever private
+# address Wi-Fi is presenting to the current network.
+darwin_machine_id() {
+  have networksetup || return 0
+  mac_tail "$(networksetup -listallhardwareports 2>/dev/null | awk '
+    /^Hardware Port:/ { sub(/^Hardware Port: */, ""); port = $0 }
+    /^Ethernet Address:/ {
+      sub(/^Ethernet Address: */, "")
+      if (port == "Ethernet") { if (wired == "") wired = $0 }
+      else if (port == "Wi-Fi") { if (wifi == "") wifi = $0 }
+      else if ($0 ~ /^[0-9A-Fa-f:]+$/ && other == "") other = $0
+    }
+    END { if (wired != "") print wired; else if (wifi != "") print wifi; else print other }
+  ')"
+}
+
+# Only interfaces backed by a device, which leaves out bridges, tunnels and veths.
+# ethtool -P gives the permanent address where it is installed; the sysfs address
+# is the fallback, and is the same thing unless something has overridden it.
+linux_machine_id() {
+  [ -d /sys/class/net ] || return 0
+  for want in wired wireless; do
+    for path in /sys/class/net/*; do
+      [ -e "$path/device" ] || continue
+      kind=wired
+      if [ -e "$path/wireless" ] || [ -e "$path/phy80211" ]; then kind=wireless; fi
+      [ "$kind" = "$want" ] || continue
+      tail=''
+      if have ethtool; then
+        tail="$(mac_tail "$(ethtool -P "$(basename "$path")" 2>/dev/null | awk '{ print $NF }')")"
+      fi
+      [ -n "$tail" ] || tail="$(mac_tail "$(cat "$path/address" 2>/dev/null || true)")"
+      if [ -n "$tail" ]; then printf '%s' "$tail"; return 0; fi
+    done
+  done
+}
+
 # --- nvidia (either platform) ------------------------------------------------
 
 # Authoritative for VRAM where it exists, so it runs on Linux and on any Mac with
@@ -201,6 +258,7 @@ cpu_model=''; cpu_cores=''; cpu_threads=''; cpu_max_mhz=''
 mem_total_gb=''; mem_free_gb=''
 active_if=''; active_ip=''; active_gw=''
 gpus_json=''; nics_json=''
+machine_id=''
 
 if [ "$platform" = darwin ]; then
   os_name="$(sw_vers -productName 2>/dev/null || true) $(sw_vers -productVersion 2>/dev/null || true)"
@@ -241,6 +299,7 @@ if [ "$platform" = darwin ]; then
     active_gw="$(route -n get default 2>/dev/null | awk '/gateway:/ { print $2; exit }')"
   fi
 
+  machine_id="$(darwin_machine_id)"
   gpus_json="$( { darwin_gpus; collect_nvidia; } | join_lines )"
   nics_json="$(darwin_nics | join_lines)"
 else
@@ -279,6 +338,7 @@ else
     fi
   fi
 
+  machine_id="$(linux_machine_id)"
   gpus_json="$( { linux_gpus; collect_nvidia; } | join_lines )"
   nics_json="$(linux_nics | join_lines)"
 fi
@@ -297,6 +357,7 @@ cat <<JSON
 {
   "schema": 1,
   "collected_at": $(json_str "$collected_at"),
+  "id": $(json_str "$machine_id"),
   "host": $(json_str "$host"),
   "platform": $(json_str "$platform"),
   "os": {

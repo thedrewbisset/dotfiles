@@ -10,7 +10,7 @@ once they are there.
 
 Everything below was measured against an Ollama 0.40.x server on an 8 GB-class CUDA
 card. Numbers that describe a specific machine's hardware stay out of this repository
-— per-machine notes belong in `$XDG_DATA_HOME/dotfiles/inventory/`.
+— per-machine notes belong in the gitignored `inventory/`.
 
 ## Three API surfaces, not one
 

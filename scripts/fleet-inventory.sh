@@ -26,6 +26,16 @@
 # Nothing is copied to the nodes. The matching collector is piped over ssh on
 # stdin, so a node can never run a stale version of it.
 #
+# Results go to inventory/ at the top of this checkout, which .gitignore refuses,
+# one file per machine named by the id its collector reports: the last four hex
+# digits of a hardware MAC address. That id is the label to use for a machine
+# anywhere public, since it names neither the host nor the LAN -- the file it
+# names still holds both, which is why the directory is ignored. An ssh alias is
+# only how this machine reaches a node, so it is not what the node is filed under.
+#
+# `local` runs whichever collector fits the machine this is run on, so it works
+# from Git Bash on Windows as well as from macOS and Linux.
+#
 # Load your key into the agent first (ssh-add) if it has a passphrase; otherwise
 # ssh prompts once per host.
 
@@ -38,8 +48,7 @@ ps1_collector="$repo_root/scripts/inventory.ps1"
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 hosts_file="$config_home/dotfiles/fleet.hosts"
 
-data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
-out_dir="$data_home/dotfiles/inventory"
+out_dir="$repo_root/inventory"
 
 for f in "$sh_collector" "$ps1_collector"; do
   if [ ! -f "$f" ]; then
@@ -114,6 +123,30 @@ is_json() {
   fi
 }
 
+# A top-level string field of a collected file. sed rather than python3 so naming
+# the files does not depend on it, and tolerant of the CR a Windows node sends.
+# Both collectors put one key on a line, and "id" and "host" occur once each.
+json_field() { # file key
+  sed -n 's/^[[:space:]]*"'"$2"'":[[:space:]]*"\([^"]*\)".*/\1/p' "$1" 2>/dev/null | head -n 1
+}
+
+# The collector for the machine this is running on. Git Bash, MSYS and Cygwin all
+# mean Windows, where inventory.sh has nothing to read.
+collect_local() {
+  case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN* )
+      ps1_path="$ps1_collector"
+      # powershell.exe needs a Windows path. MSYS rewrites one in an argument by
+      # itself; Cygwin does not.
+      if command -v cygpath >/dev/null 2>&1; then ps1_path="$(cygpath -w "$ps1_collector")"; fi
+      powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ps1_path" < /dev/null
+      ;;
+    * )
+      bash "$sh_collector"
+      ;;
+  esac
+}
+
 failed=0
 i=0
 while [ "$i" -lt "${#aliases[@]}" ]; do
@@ -121,13 +154,12 @@ while [ "$i" -lt "${#aliases[@]}" ]; do
   platform="${platforms[$i]}"
   i=$(( i + 1 ))
 
-  out="$out_dir/$alias.json"
-  tmp="$out.partial"
+  tmp="$out_dir/.$alias.partial"
   printf '==> %s (%s)\n' "$alias" "$platform"
 
   case "$platform" in
     local )
-      bash "$sh_collector" > "$tmp" 2>/dev/null
+      collect_local > "$tmp" 2>/dev/null
       ;;
     unix )
       ssh -o ConnectTimeout=10 "$alias" bash -s < "$sh_collector" > "$tmp" 2>/dev/null
@@ -141,14 +173,38 @@ while [ "$i" -lt "${#aliases[@]}" ]; do
       ;;
   esac
 
-  if is_json "$tmp"; then
-    mv "$tmp" "$out"
-    printf '    ok -> %s\n' "$out"
-  else
+  if ! is_json "$tmp"; then
     rm -f "$tmp"
     printf '    FAILED (no usable JSON; try the ssh by hand)\n' >&2
     failed=$(( failed + 1 ))
+    continue
   fi
+
+  # The id comes from the node, so accept exactly four hex digits and nothing else
+  # before it becomes part of a path.
+  id="$(json_field "$tmp" id)"
+  case "$id" in
+    [0-9a-f][0-9a-f][0-9a-f][0-9a-f] ) ;;
+    * )
+      rm -f "$tmp"
+      printf '    FAILED (the collector reported no machine id)\n' >&2
+      failed=$(( failed + 1 ))
+      continue
+      ;;
+  esac
+
+  # Four hex digits collide once in 65536 pairs. Rare, but silently overwriting one
+  # machine's profile with another's is the failure to rule out.
+  out="$out_dir/$id.json"
+  if [ -f "$out" ] && [ "$(json_field "$out" host)" != "$(json_field "$tmp" host)" ]; then
+    rm -f "$tmp"
+    printf '    FAILED (id %s already belongs to another host; see %s)\n' "$id" "$out" >&2
+    failed=$(( failed + 1 ))
+    continue
+  fi
+
+  mv "$tmp" "$out"
+  printf '    ok -> %s\n' "$out"
 done
 
 printf '\n'
@@ -181,9 +237,10 @@ def best_gpu(gpus):
 for name in sorted(os.listdir(out_dir)):
     if not name.endswith(".json"):
         continue
-    alias = name[:-5]
+    alias = name[:-5]  # the machine id: files are named by it
     try:
-        with open(os.path.join(out_dir, name)) as fh:
+        # utf-8-sig: a file written by hand from Windows PowerShell carries a BOM.
+        with open(os.path.join(out_dir, name), encoding="utf-8-sig") as fh:
             d = json.load(fh)
     except (OSError, ValueError):
         continue
@@ -235,7 +292,7 @@ if not rows:
     print("No inventory found in {}. Run a collection first.".format(out_dir))
     raise SystemExit(0)
 
-header = ["ALIAS", "HOST", "PLATFORM", "CPU", "RAM GB", "GPU", "VRAM GB", "LINK"]
+header = ["ID", "HOST", "PLATFORM", "CPU", "RAM GB", "GPU", "VRAM GB", "LINK"]
 widths = [max(len(str(r[i])) for r in [header] + rows) for i in range(len(header))]
 line = lambda r: "  ".join(str(c).ljust(widths[i]) for i, c in enumerate(r)).rstrip()
 

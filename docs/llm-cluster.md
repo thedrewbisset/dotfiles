@@ -451,11 +451,21 @@ Nothing is copied to the nodes. The matching collector is piped over SSH on stdi
 block and so accepts the collector's top-level `param()`), which means a node can
 never run a stale copy.
 
-Results are written to `${XDG_DATA_HOME:-$HOME/.local/share}/dotfiles/inventory/`,
-outside the repo. That is deliberate, and it is where **per-machine sizing notes
-belong too**: a collected set names every machine and its hardware, which is exactly
-the inventory a public dotfiles repo must not carry. `.gitignore` also refuses
-`inventory/` in-tree, as a second line of defence.
+Results are written to `inventory/` at the top of this checkout, which `.gitignore`
+refuses. That is where **per-machine sizing notes belong too**: a collected set names
+every machine and its hardware, which is exactly the inventory a public dotfiles repo
+must not carry. Being in-tree, it is per checkout -- a worktree has its own -- and
+`git clean -x` removes it; both are cheap, because a collection can be re-run.
+
+Each file is named by the **machine id** its collector reports, the last four hex
+digits of a hardware MAC address (a wired port if there is one, else Wi-Fi), as in
+`inventory/3e81.json`. The id is the label to use for a machine anywhere public: it
+tells a handful of machines apart and names neither the host nor the LAN. The file
+it names still holds both. The ssh alias is only how the driving machine reaches a
+node, so nothing is filed under it.
+
+`local` runs whichever collector fits the machine the script is run on, so the
+driving machine can be a Windows one under Git Bash as well as a Mac.
 
 Load your key into the agent first (`ssh-add`) if it has a passphrase, or SSH will
 prompt once per host.
