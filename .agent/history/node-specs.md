@@ -107,7 +107,8 @@ The branch carries everything needed: the recipes, `bin\llm-verify.ps1`,
 2. **Re-collect**, from Git Bash so the file is UTF-8 and named by id:
    `scripts/fleet-inventory.sh a7b4:local`. Done when `inventory/a7b4.json` exists.
 3. **Install:** `bin\install.ps1 ollama`. It needs the Dev Drive at `D:`, which is
-   already there, and about 24 GB free. It registers a logon task; an agent harness
+   already there, and 54 GB free now that the set includes `gpt-oss:20b` (25.6 GB of
+   weights, about twice that while pulling). It registers a logon task; an agent harness
    may refuse to create one, in which case run that step by hand.
 4. **Measure the same five rows as the table above**, the same way: prompt
    `Write a 200 word explanation of how a hash map works.`, `num_predict` 300,
@@ -164,5 +165,30 @@ Where the discussion landed:
 The rule for buying: a task that is actually done keeps failing or is too slow, and
 a measurement says which of the two numbers is the cause.
 
-In progress on 3e81: `gpt-oss:20b` in hybrid mode, for memory at 32K and 64K
-windows, generation speed, and how long a 14K-token agent prompt takes to read.
+## `gpt-oss:20b` on 3e81 (2026-12-09)
+
+Run in hybrid mode on the hardware as it is: 8 GB card, 16 GB RAM. `think: "low"`,
+warm figures.
+
+| Window | Loaded | On GPU | tok/s | Free RAM |
+|---|---|---|---|---|
+| 16384 | 13.10 GiB | 43% | 34.8 | 3.4 GB |
+| 32768 | 13.13 GiB | 41% | 33.9 | 3.3 GB |
+| 65536 | 13.19 GiB | 38% | 33.1 | 3.0 GB |
+
+- A 13,567-token prompt was read in 14.9 s (912 tok/s); an identical repeat was served
+  from cache.
+- `bin\llm-probe.ps1` got a structured tool call.
+- The pull took 26.9 GiB of `D:` for 12.85 GiB of weights and left 19.8 GiB free.
+  ReFS had not returned the difference when next checked.
+- ollama used about 6.1 GiB of the card, not the full 8.
+
+What it changed: the notes' "needs 32 GB RAM" for this model was wrong, and so was
+the expectation that a hybrid model reads an agent-sized prompt slowly. The case for
+more RAM now rests on `qwen3:30b-a3b` alone. Now in the recipe's default set, so
+a7b4 gets it; measure the same three rows there, where the RAM-side share runs on a
+single memory module.
+
+Not tested: output quality, and a real task through a harness. The recipe now
+derives `gpt-oss-agent:20b` at 65536 for harness use.
+`qwen2.5-coder:7b` was removed from 3e81 the same day.
