@@ -6,18 +6,32 @@
 #
 # Defaults, each overridable with an environment variable:
 #   OLLAMA_MODELS          <DEVDRIVE_LETTER>:\models\ollama
-#   OLLAMA_RECIPE_MODELS   qwen3:8b,qwen3:4b,qwen2.5vl:7b  (comma separated)
+#   OLLAMA_RECIPE_MODELS   qwen3:8b,qwen3:4b,qwen2.5vl:7b,gpt-oss:20b  (comma separated)
 #   OLLAMA_KEEP_ALIVE      30m
 #   OLLAMA_CONTEXT_LENGTH  16384
-#   OLLAMA_RECIPE_AGENT    qwen3-agent:4b=qwen3:4b@32768   (name=base@window; '' to skip)
+#   OLLAMA_RECIPE_AGENT    qwen3-agent:4b=qwen3:4b@32768,qwen3-agent64:4b=qwen3:4b@65536,
+#                          gpt-oss-agent:20b=gpt-oss:20b@65536
+#                          (comma-separated name=base@window; 'none' to skip)
 #
-# Why these three. The default set is sized for an 8 GB-class CUDA card, where
+# Why these four. The default set is sized for an 8 GB-class CUDA card, where
 # roughly 7.2 GiB of the 8 is usable for weights plus KV cache once the CUDA context
-# and compute buffers are accounted for. Pull sizes, 12.8 GB in total:
+# and compute buffers are accounted for. Pull sizes in GiB, 25.6 in total:
 #
-#   qwen3:8b           4.87 GB  the interactive default
-#   qwen3:4b           2.33 GB  the base for the derived agent models below
-#   qwen2.5vl:7b       5.56 GB  image input -- every other model here is text-only
+#   qwen3:8b           4.87  the interactive default
+#   qwen3:4b           2.33  the base for the derived agent models below
+#   qwen2.5vl:7b       5.56  image input -- every other model here is text-only
+#   gpt-oss:20b       12.85  the large one, and the only one that does not fit the card
+#
+# gpt-oss:20b breaks the rule the other three follow, on purpose and on measurement.
+# It is a mixture-of-experts model, so only a few billion of its parameters are read
+# per token and running most of it from system RAM stays usable where a dense model
+# of the same size would not. Measured on an 8 GB card beside 16 GB of dual-channel
+# DDR5: 13.1 GiB loaded, about 40% of it on the GPU, 33-35 tok/s against 48 for
+# qwen3:8b, and about 3 GB of system RAM left free. The window is nearly free for it
+# -- 16384 to 65536 cost 5% of throughput and under 100 MB -- where the same step
+# halves a dense 4B model. A 13.6K-token prompt was read in 15 s, and it returns
+# structured tool calls. It needs that system RAM: on a machine with less than 16 GB,
+# or to keep the set to what the card holds, leave it out with OLLAMA_RECIPE_MODELS.
 #
 # No completion model, which is a reversal: the set used to carry qwen2.5-coder:7b
 # (4.36 GB) for its fill-in-middle tokens, and measuring it withdrew the argument.
@@ -33,10 +47,10 @@
 # a completion plugin ever earns its place; prefer the '-base' tag, since the instruct
 # tag installed here overran every FIM request into a main() and a prose explanation.
 #
-# Each stays GPU-resident with room for a useful context window, and since
-# OLLAMA_MAX_LOADED_MODELS is 1 an extra model costs disk rather than VRAM: they
+# The first three each stay GPU-resident with room for a useful context window, and
+# since OLLAMA_MAX_LOADED_MODELS is 1 an extra model costs disk rather than VRAM: they
 # swap, they do not compete. gemma3:12b (7.60 GB) and qwen3:14b (8.64 GB) are left
-# out because they exceed the budget, and a partially offloaded model loses more
+# out because they exceed the budget, and a partially offloaded dense model loses more
 # speed than the extra parameters give back. Set OLLAMA_RECIPE_MODELS for a card
 # with a different budget; docs/llm-cluster.md has the sizing method.
 #
@@ -77,11 +91,14 @@ $Port = 11434
 # Set from measured peak, not from apparent size. Pulling what was then a 17.1 GB
 # default set consumed 29.5 GB of an ReFS Dev Drive: the weights accounted for 17.1 GB
 # of live files and the rest was deleted download temporaries that ReFS reclaims
-# lazily rather than at once. That is a 1.7x peak, and the set is now 12.8 GB, which
-# extrapolates to about 22 GB -- so 24, which keeps the margin without demanding
-# nearly twice what the pull needs. The extrapolation is the part that is not
-# measured; if a pull ever fails for space, re-measure rather than nudging this.
-$MinFreeGB = 24
+# lazily rather than at once. That is a 1.7x peak. A second measurement was worse:
+# pulling gpt-oss:20b alone, 12.85 GiB of weights, took 26.9 GiB of free space, 2.1x,
+# and none of it had come back when it was next looked at. The set is now 25.6 GiB, and at
+# 2.1x that is 54. The product is the part that is not measured -- the whole set has
+# not been pulled onto an empty drive in one go -- so if a pull ever fails for space,
+# re-measure rather than nudging this. Only asked for when something is actually
+# missing: see step 1.
+$MinFreeGB = 54
 
 # The letter follows the devdrive recipe's DEVDRIVE_LETTER so the two cannot disagree.
 $letter = if ($env:DEVDRIVE_LETTER) { $env:DEVDRIVE_LETTER } else { 'D' }
@@ -93,7 +110,7 @@ $KeepAlive = if ($env:OLLAMA_KEEP_ALIVE) { $env:OLLAMA_KEEP_ALIVE } else { '30m'
 $Models = if ($env:OLLAMA_RECIPE_MODELS) {
   @($env:OLLAMA_RECIPE_MODELS -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 } else {
-  @('qwen3:8b', 'qwen3:4b', 'qwen2.5vl:7b')
+  @('qwen3:8b', 'qwen3:4b', 'qwen2.5vl:7b', 'gpt-oss:20b')
 }
 
 # The derived harness models, as a comma-separated list of 'name=base@window'. Set
@@ -108,7 +125,12 @@ $Models = if ($env:OLLAMA_RECIPE_MODELS) {
 #           smallest window a harness with a ~14K prompt can do multi-file work in.
 #           Measured, Claude Code at 32768 aborts a three-file task with "autocompact
 #           is thrashing"; at 65536 the same task completes.
-$AgentSpec = if ($env:OLLAMA_RECIPE_AGENT) { $env:OLLAMA_RECIPE_AGENT } else { 'qwen3-agent:4b=qwen3:4b@32768,qwen3-agent64:4b=qwen3:4b@65536' }
+#
+# And one for the large model, at 65536 only. A mixture-of-experts model that already
+# runs mostly from system RAM pays almost nothing for the window -- measured, 16384 to
+# 65536 cost gpt-oss:20b 5% of its throughput and under 100 MB -- so there is no
+# cheaper narrow variant worth having beside it.
+$AgentSpec = if ($env:OLLAMA_RECIPE_AGENT) { $env:OLLAMA_RECIPE_AGENT } else { 'qwen3-agent:4b=qwen3:4b@32768,qwen3-agent64:4b=qwen3:4b@65536,gpt-oss-agent:20b=gpt-oss:20b@65536' }
 if ($AgentSpec -eq 'none') { $AgentSpec = '' }
 $Agents = @()
 foreach ($spec in ($AgentSpec -split ',')) {
@@ -191,10 +213,29 @@ if (-not $vol) {
 }
 $freeGB = [math]::Round($vol.SizeRemaining / 1GB, 1)
 Write-Host ("$qualifier has {0:N1} GB free" -f $freeGB)
-if ($freeGB -lt $MinFreeGB) {
+
+# Which of the models still have to be downloaded, read off the manifests on disk
+# because the server is not up yet. A model already there costs a pull nothing, so a
+# re-run on a machine that has the set must not be asked for the room to fetch it
+# again -- with the set installed, a 64 GB Dev Drive never has $MinFreeGB free. A
+# name this cannot place (a namespaced or non-library model) counts as missing.
+function Test-ModelOnDisk([string]$Model) {
+  $name, $tag = $Model -split ':', 2
+  if (-not $tag) { $tag = 'latest' }
+  if ($name -match '[\\/]') { return $false }
+  foreach ($registry in 'manifests\registry.ollama.ai\library', 'manifests-v2\ollama.com\library') {
+    if (Test-Path -LiteralPath (Join-Path $ModelRoot (Join-Path $registry (Join-Path $name $tag)))) { return $true }
+  }
+  return $false
+}
+$toPull = @($Models | Where-Object { -not (Test-ModelOnDisk $_) })
+if (-not $toPull.Count) {
+  Write-Host 'Every model in the set is already on disk, so no room is needed for a pull.'
+} elseif ($freeGB -lt $MinFreeGB) {
   # A Dev Drive is a fixed-size virtual disk, so filling it is a real risk rather
   # than a theoretical one, and a part-written pull is the worst place to find out.
-  Write-Warning ("Less than $MinFreeGB GB free on $qualifier. The default models need about 12.8 GB. " +
+  Write-Warning ("Less than $MinFreeGB GB free on $qualifier, with $($toPull -join ', ') still to pull. " +
+    "The default models are about 25.6 GB and a pull has needed twice its size while it runs. " +
     "Grow the Dev Drive (diskpart 'expand vdisk', then extend the partition), or set OLLAMA_MODELS elsewhere.")
   if (-not (Confirm-Action 'Continue anyway?')) {
     Write-Host 'Skipped.'

@@ -363,16 +363,32 @@ beside the collected inventory is the right home; see below.
 set of models sized for an **8 GB-class CUDA card** -- `qwen3:8b` for interactive
 work, `qwen3:4b` as the base for the derived agent models and for anything that should
 feel instant, and `qwen2.5vl:7b` for image input, since the other two are text-only.
-About 12.8 GB of weights in total.
+A fourth, `gpt-oss:20b`, is the one model in the set that does not fit the card, and
+is there on measurement rather than in spite of it: see below. About 25.6 GB of
+weights in total, and a pull has needed about twice its size in free space while it
+runs, because ReFS returns the download's temporary space slowly.
 
 A fill-in-the-middle completion model was in this set and was dropped: measured against
 Rust it produced a correct idiomatic body on an easy case and non-compiling code on a
 lifetime-bounded iterator, which is the wrong failure mode for a tool that inserts
 rather than suggests.
 
-Three models on an 8 GB card is not a contradiction: `OLLAMA_MAX_LOADED_MODELS` is 1,
+Several models on an 8 GB card is not a contradiction: `OLLAMA_MAX_LOADED_MODELS` is 1,
 so they swap rather than compete, and each one past the first costs disk rather than
 VRAM. Sizing is per model, not per set.
+
+**The large model is the worked case for rule 5 above.** `gpt-oss:20b` is a
+mixture-of-experts model of about 12.9 GiB, so on an 8 GB card most of it sits in
+system RAM. Measured on one such card beside 16 GB of dual-channel DDR5: 13.1 GiB
+loaded, about 40% on the GPU, 33-35 tok/s where the 8B manages 48, and about 3 GB of
+system RAM left. Two things about it run against the dense-model intuitions in this
+document. The context window is nearly free -- 16K to 64K cost 5% of throughput and
+under 100 MB, where the same step halves a dense 4B -- and prompt reading stays fast,
+at about 900 tok/s on a 13.6K-token prompt. It also returns structured tool calls. So
+it is usable for agent work on hardware that cannot hold it, which a dense model of
+that size is not. It needs the 16 GB of system RAM; leave it out with
+`OLLAMA_RECIPE_MODELS` on a machine with less. Output quality against the 8B has not
+been compared, and no harness has been driven with it yet.
 
 **Choosing a vision model** is the one case where parameter count is the wrong
 yardstick. Fidelity on dense text and documents comes from the vision encoder's input
